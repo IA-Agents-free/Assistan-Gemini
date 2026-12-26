@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Historique Alexa IA</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --user-bubble: #3b82f6;
+      --ai-bubble: #334155;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; }
+
+    body {
+      background-color: var(--bg);
+      color: var(--text);
+      display: flex;
+      flex-direction: column;
+      height: 100vh;
+    }
+
+    header {
+      background-color: var(--card);
+      padding: 16px 24px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid #334155;
+      box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.2);
+    }
+
+    .title-group { display: flex; align-items: center; gap: 12px; }
+    .dot { width: 10px; height: 10px; background: #22c55e; border-radius: 50%; box-shadow: 0 0 8px #22c55e; }
+    h1 { font-size: 1.2rem; font-weight: 600; }
+
+    .actions { display: flex; gap: 10px; }
+
+    button {
+      background: #334155;
+      color: var(--text);
+      border: none;
+      padding: 8px 14px;
+      border-radius: 8px;
+      cursor: pointer;
+      font-size: 0.9rem;
+      transition: background 0.2s;
+    }
+
+    button:hover { background: #475569; }
+    button.danger { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
+    button.danger:hover { background: rgba(239, 68, 68, 0.35); }
+
+    #chat-container {
+      flex: 1;
+      overflow-y: auto;
+      padding: 24px;
+      max-width: 800px;
+      width: 100%;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+    }
+
+    .empty-state {
+      text-align: center;
+      color: var(--muted);
+      margin-top: 20vh;
+      font-size: 1.05rem;
+    }
+
+    .exchange {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      animation: fadeIn 0.3s ease;
+    }
+
+    .msg {
+      max-width: 80%;
+      padding: 12px 16px;
+      border-radius: 16px;
+      line-height: 1.5;
+      position: relative;
+      word-wrap: break-word;
+    }
+
+    .msg.user {
+      align-self: flex-end;
+      background: var(--user-bubble);
+      color: white;
+      border-bottom-right-radius: 4px;
+    }
+
+    .msg.ai {
+      align-self: flex-start;
+      background: var(--ai-bubble);
+      color: var(--text);
+      border-bottom-left-radius: 4px;
+    }
+
+    .meta {
+      font-size: 0.75rem;
+      color: var(--muted);
+      margin-bottom: 4px;
+      display: block;
+    }
+
+    .msg.user .meta { color: rgba(255, 255, 255, 0.8); text-align: right; }
+
+    @keyframes fadeIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="title-group">
+      <div class="dot" id="status-dot"></div>
+      <h1>Historique Assistant Alexa</h1>
+    </div>
+    <div class="actions">
+      <button onclick="loadHistory()">Actualiser</button>
+      <button class="danger" onclick="clearHistory()">Effacer</button>
+    </div>
+  </header>
+
+  <main id="chat-container">
+    <div class="empty-state">Chargement de l'historique...</div>
+  </main>
+
+  <script>
+    // REMPLACE PAR L'URL DE TON WORKER CLOUDFLARE (sans / à la fin)
+    const WORKER_URL = 'https://alexa-gemini.maxime07734.workers.dev/';
+
+    const container = document.getElementById('chat-container');
+    let lastCount = -1;
+
+    async function loadHistory() {
+      try {
+        const res = await fetch(`${WORKER_URL}/history`);
+        const history = await res.json();
+
+        // Ne redessine pas si rien n'a changé
+        if (history.length === lastCount) return;
+        lastCount = history.length;
+
+        if (history.length === 0) {
+          container.innerHTML = '<div class="empty-state">Aucun message enregistré.<br>Parle à ton Echo Spot pour voir la discussion apparaître ici !</div>';
+          return;
+        }
+
+        container.innerHTML = history.map(item => `
+          <div class="exchange">
+            <div class="msg user">
+              <span class="meta">Toi • ${item.time}</span>
+              ${escapeHtml(item.question)}
+            </div>
+            <div class="msg ai">
+              <span class="meta">IA • ${item.time}</span>
+              ${escapeHtml(item.answer)}
+            </div>
+          </div>
+        `).join('');
+
+        // Défilement automatique vers le bas
+        container.scrollTop = container.scrollHeight;
+      } catch (err) {
+        container.innerHTML = '<div class="empty-state">Erreur de connexion au Worker Cloudflare. Vérifie l\'URL dans le code.</div>';
+      }
+    }
+
+    async function clearHistory() {
+      if (!confirm('Effacer tout l\'historique affiché ?')) return;
+      await fetch(`${WORKER_URL}/history`, { method: 'DELETE' });
+      lastCount = -1;
+      loadHistory();
+    }
+
+    function escapeHtml(text) {
+      const div = document.createElement('div');
+      div.textContent = text;
+      return div.innerHTML;
+    }
+
+    // Chargement initial + actualisation automatique toutes les 3 secondes
+    loadHistory();
+    setInterval(loadHistory, 3000);
+  </script>
+</body>
+</html>
